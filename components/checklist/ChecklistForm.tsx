@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { api, ApiError, downloadBlob } from '@/services/api';
 import { useAuth } from '@/hooks/useAuth';
 import { useAutosave } from '@/hooks/useAutosave';
@@ -65,6 +66,7 @@ function tabOf(field: string): Tab {
 }
 
 export default function ChecklistForm({ id }: { id: string }) {
+  const router = useRouter();
   const { user } = useAuth();
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -194,7 +196,7 @@ export default function ChecklistForm({ id }: { id: string }) {
       if (!(await flush())) throw new ApiError(0, 'Falha ao salvar antes de finalizar.');
       const c = await api.post<Checklist>(`/checklists/${id}/finalize`);
       setStatus(c.status); updatedAt.current = c.updatedAt;
-      flash('ok', 'Checklist finalizado com sucesso.');
+      router.replace('/checklists/new');
     } catch (e) {
       if (e instanceof ApiError && e.body?.errors) { setErrors(e.body.errors); setShowErrors(true); }
       flash('err', e instanceof ApiError ? e.message : 'Erro ao finalizar.');
