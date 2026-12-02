@@ -24,8 +24,6 @@ export const createChecklistSchema = z.object({
   isL1: z.boolean().optional(),
   isL2: z.boolean().optional(),
   isL3: z.boolean().optional(),
-  /** confirma conscientemente uma nova inspeção com mesmo chassi e data */
-  confirmDuplicate: z.boolean().optional(),
 }).strict();
 
 /** Todos os campos são opcionais: o PATCH só altera o que foi enviado (nunca apaga o restante). */

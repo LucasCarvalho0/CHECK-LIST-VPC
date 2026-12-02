@@ -4,12 +4,16 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { api, ApiError } from '@/services/api';
 import { useAuth } from '@/hooks/useAuth';
-import { nowLocalTime, todayLocal, statusLabel, shiftLabel } from '@/lib/format';
+import { nowLocalTime, todayLocal, statusLabel, shiftLabel, brDate } from '@/lib/format';
 import { Alert, Btn, Card } from '@/components/ui';
 import VehicleFields, { VehicleValues } from '@/components/checklist/VehicleFields';
 import { detectUserShift, detectDefaultInspector, SHIFT_CONFIGS } from '@/lib/shared/shifts';
+import type { Status } from '@/types';
 
-interface Existing { id: string; status: import('@/types').Status; checklistTime: string; shift: 'FIRST' | 'SECOND' | null }
+interface Existing {
+  id: string; status: Status; checklistDate: string; checklistTime: string;
+  shift: 'FIRST' | 'SECOND' | null; inspectorQA: string | null;
+}
 
 export default function NewChecklist() {
   const router = useRouter();
@@ -20,18 +24,10 @@ export default function NewChecklist() {
     const defaultLeader = userShift ? SHIFT_CONFIGS[userShift].leaderVPC : '';
 
     return {
-      chassis: '',
-      vehicleVersion: '',
-      checklistDate: todayLocal(),
-      checklistTime: nowLocalTime(),
+      chassis: '', vehicleVersion: '', checklistDate: todayLocal(), checklistTime: nowLocalTime(),
       shift: userShift || '',
       inspectorQA: defaultInsp || (userShift ? SHIFT_CONFIGS[userShift].inspectors[0] : ''),
-      leaderVPC: defaultLeader,
-      bpc: '',
-      isPCD: false,
-      isL1: false,
-      isL2: false,
-      isL3: false,
+      leaderVPC: defaultLeader, bpc: '', isPCD: false, isL1: false, isL2: false, isL3: false,
     };
   });
 
@@ -48,17 +44,34 @@ export default function NewChecklist() {
       }));
     }
   }, [user]);
+
   const [error, setError] = useState<string | null>(null);
   const [dups, setDups] = useState<Existing[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(false);
 
   if (user?.role === 'VIEWER') return <div className="p-6"><Alert type="err">Seu perfil é somente consulta.</Alert></div>;
 
-  async function start(confirmDuplicate = false) {
+  async function checkScannedChassis() {
+    if (!v.chassis) return;
+    setChecking(true);
+    setError(null);
+    try {
+      const rows = await api.get<Existing[]>(`/checklists/search/chassis/${encodeURIComponent(v.chassis)}`);
+      if (rows.length) setDups(rows);
+      else document.getElementById('f-vehicleVersion')?.focus();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Não foi possível verificar este chassi.');
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  async function start() {
     if (!v.chassis) { setError('Leia ou digite o chassi para iniciar.'); document.getElementById('f-chassis')?.focus(); return; }
     setBusy(true); setError(null);
     try {
-      const c = await api.post<{ id: string }>('/checklists', { ...v, shift: v.shift || undefined, confirmDuplicate });
+      const c = await api.post<{ id: string }>('/checklists', { ...v, shift: v.shift || undefined });
       router.push(`/checklists/${c.id}`);
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && e.body?.code === 'DUPLICATE') setDups(e.body.existing);
@@ -71,24 +84,39 @@ export default function NewChecklist() {
       <h1 className="mb-1 text-xl font-bold">Novo Checklist</h1>
       <p className="mb-4 text-sm text-slate-500">Leia o código de barras do chassi com o scanner (o cursor já está no campo). O restante do checklist é salvo automaticamente.</p>
       <Card>
-        <VehicleFields values={v} onChange={(k, val) => setV((s) => ({ ...s, [k]: val }))} autoFocusChassis
-          onChassisEnter={() => document.getElementById('f-vehicleVersion')?.focus()} />
+        <VehicleFields values={v} onChange={(k, val) => { setDups(null); setV((s) => ({ ...s, [k]: val })); }} autoFocusChassis
+          onChassisEnter={checkScannedChassis} />
+        {checking && <p className="mt-3 text-sm text-slate-500">Verificando chassi...</p>}
         {error && <div className="mt-4"><Alert type="err">{error}</Alert></div>}
-        {dups && (
-          <div className="mt-4 space-y-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm">
-            <p className="font-semibold text-amber-900">Já existe checklist para este chassi nesta data:</p>
-            <ul className="list-disc pl-5">
-              {dups.map((d) => <li key={d.id}><Link className="underline" href={`/checklists/${d.id}`}>{d.checklistTime} · {shiftLabel(d.shift)} · {statusLabel[d.status]}</Link></li>)}
-            </ul>
-            <p>Nada foi sobrescrito. Abra o registro existente ou confirme se é uma nova inspeção legítima.</p>
-            <Btn variant="danger" disabled={busy} onClick={() => start(true)}>Registrar nova inspeção mesmo assim</Btn>
-          </div>
-        )}
         <div className="mt-4 flex justify-end gap-2">
           <Link href="/checklists" className="rounded border border-slate-300 bg-white px-3 py-2 text-sm">Cancelar</Link>
-          <Btn variant="primary" disabled={busy} onClick={() => start(false)}>{busy ? 'Criando...' : 'Iniciar checklist'}</Btn>
+          <Btn variant="primary" disabled={busy || checking || !!dups} onClick={start}>{busy ? 'Criando...' : 'Iniciar checklist'}</Btn>
         </div>
       </Card>
+
+      {dups && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="duplicate-title">
+          <div className="relative w-full max-w-lg rounded-lg bg-white p-6 shadow-xl">
+            <button type="button" onClick={() => setDups(null)} aria-label="Fechar aviso de chassi duplicado"
+              className="absolute right-3 top-3 rounded p-2 text-2xl leading-none text-slate-500 hover:bg-slate-100 hover:text-slate-900">×</button>
+            <h2 id="duplicate-title" className="pr-8 text-lg font-bold text-red-800">Este veículo já consta no sistema</h2>
+            <p className="mt-1 text-sm text-slate-600">O chassi <span className="font-mono font-semibold">{v.chassis}</span> já tem registro. Não é possível criar outro checklist para ele.</p>
+            <ul className="mt-4 space-y-3">
+              {dups.map((d) => (
+                <li key={d.id} className="rounded border border-slate-200 bg-slate-50 p-3 text-sm">
+                  <p><strong>Data:</strong> {brDate(d.checklistDate)} &nbsp; <strong>Horário:</strong> {d.checklistTime}</p>
+                  <p className="mt-1"><strong>Turno:</strong> {shiftLabel(d.shift)} &nbsp; <strong>Inspetor:</strong> {d.inspectorQA || 'Não informado'}</p>
+                  <p className="mt-1"><strong>Status:</strong> {statusLabel[d.status]}</p>
+                  <Link className="mt-2 inline-block text-blue-700 underline" href={`/checklists/${d.id}`}>Abrir checklist existente</Link>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-5 flex justify-end">
+              <Btn onClick={() => setDups(null)}>Fechar</Btn>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

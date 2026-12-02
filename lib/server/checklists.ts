@@ -32,19 +32,30 @@ export async function createChecklist(dto: CreateChecklistDto, user: AuthUser) {
   const date = dto.checklistDate ?? now.date;
   const chassis = normalizeChassis(dto.chassis);
 
-  if (!dto.confirmDuplicate) {
-    const existing = await prisma.checklist.findMany({
-      where: { chassis, checklistDate: toDateOnly(date), deletedAt: null, status: { not: 'CANCELED' } },
-      select: { id: true, status: true, checklistTime: true, shift: true },
+  const existing = await prisma.checklist.findMany({
+    where: { chassis, deletedAt: null },
+    select: { id: true, status: true, checklistDate: true, checklistTime: true, shift: true, inspectorQA: true },
+    orderBy: [{ checklistDate: 'desc' }, { checklistTime: 'desc' }],
+  });
+  if (existing.length) {
+    throw new HttpError(409, 'Este chassi já possui checklist cadastrado.', {
+      code: 'DUPLICATE', existing: existing.map((row) => ({ ...row, checklistDate: fromDate(row.checklistDate) })),
     });
-    if (existing.length) {
-      throw new HttpError(409, 'Já existe checklist para este chassi nesta data. Consulte o registro existente ou confirme uma nova inspeção.', {
-        code: 'DUPLICATE', existing,
-      });
-    }
   }
 
   const created = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${chassis}))`;
+    const concurrentDuplicate = await tx.checklist.findFirst({ where: { chassis, deletedAt: null } });
+    if (concurrentDuplicate) {
+      const existing = await tx.checklist.findMany({
+        where: { chassis, deletedAt: null },
+        select: { id: true, status: true, checklistDate: true, checklistTime: true, shift: true, inspectorQA: true },
+        orderBy: [{ checklistDate: 'desc' }, { checklistTime: 'desc' }],
+      });
+      throw new HttpError(409, 'Este chassi já possui checklist cadastrado.', {
+        code: 'DUPLICATE', existing: existing.map((row) => ({ ...row, checklistDate: fromDate(row.checklistDate) })),
+      });
+    }
     const cl = await tx.checklist.create({
       data: {
         chassis,
@@ -181,6 +192,16 @@ export async function updateChecklist(id: string, dto: UpdateChecklistDto, user:
   }
 
   const updated = await prisma.$transaction(async (tx) => {
+    if (dto.chassis !== undefined) {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${dto.chassis}))`;
+      const duplicate = await tx.checklist.findFirst({
+        where: { chassis: dto.chassis, deletedAt: null, id: { not: id } },
+        select: { id: true, status: true, checklistDate: true, checklistTime: true, shift: true, inspectorQA: true },
+      });
+      if (duplicate) throw new HttpError(409, 'Este chassi já possui checklist cadastrado.', {
+        code: 'DUPLICATE', existing: [{ ...duplicate, checklistDate: fromDate(duplicate.checklistDate) }],
+      });
+    }
     // Trava otimista: só atualiza se ninguém alterou o registro desde a leitura.
     const res = await tx.checklist.updateMany({ where: { id, updatedAt: current.updatedAt }, data: { ...data, updatedAt: new Date() } });
     if (res.count === 0) throw STALE();
