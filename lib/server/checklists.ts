@@ -44,7 +44,9 @@ export async function createChecklist(dto: CreateChecklistDto, user: AuthUser) {
   }
 
   const created = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${chassis}))`;
+    // pg_advisory_xact_lock returns PostgreSQL's `void` type. Cast it so
+    // Prisma can deserialize the raw query result while retaining the lock.
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${chassis}))::text`;
     const concurrentDuplicate = await tx.checklist.findFirst({ where: { chassis, deletedAt: null } });
     if (concurrentDuplicate) {
       const existing = await tx.checklist.findMany({
@@ -193,7 +195,7 @@ export async function updateChecklist(id: string, dto: UpdateChecklistDto, user:
 
   const updated = await prisma.$transaction(async (tx) => {
     if (dto.chassis !== undefined) {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${dto.chassis}))`;
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${dto.chassis}))::text`;
       const duplicate = await tx.checklist.findFirst({
         where: { chassis: dto.chassis, deletedAt: null, id: { not: id } },
         select: { id: true, status: true, checklistDate: true, checklistTime: true, shift: true, inspectorQA: true },
