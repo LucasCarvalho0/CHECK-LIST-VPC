@@ -21,4 +21,4 @@ export interface Checklist {
   canceledByUsername?: string | null;
 }
 
-export interface Paged<T> { data: T[]; meta: { page: number; pageSize: number; total: number; totalPages: number } }
+export interface Paged<T> { data: T[]; meta: { page: number; pageSize: number; total: number; totalPages: number; versionCounts?: { PCD: number; L1: number; L2: number; L3: number } } }

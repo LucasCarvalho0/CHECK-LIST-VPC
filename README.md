@@ -1,6 +1,6 @@
 # Checklist de Instalação Multimídia Nissan
 
-Sistema web para digitalizar o **CHECK LIST – INSTALAÇÃO MULTIMÍDIA**: preenchimento digital com leitura de chassi por scanner, salvamento automático no PostgreSQL, consulta, relatórios e PDF fiel ao formulário (individual e em lote do dia, com separação para impressão frente e verso).
+Sistema web para digitalizar o **CHECK LIST – INSTALAÇÃO MULTIMÍDIA**: preenchimento digital com leitura de chassi por scanner, salvamento automático no PostgreSQL, consulta, relatórios e PDF fiel ao formulário (individual).
 
 **Um único projeto Next.js** faz front-end e back-end: telas em `app/`, API REST em `app/api/*` (route handlers). Banco: PostgreSQL via **Prisma ORM**. PDF: HTML/CSS A4 convertido com **Playwright (Chromium)**. Validação: **Zod**. Autenticação: JWT (`jose`) + senhas com `bcryptjs`.
 
@@ -8,7 +8,7 @@ Sistema web para digitalizar o **CHECK LIST – INSTALAÇÃO MULTIMÍDIA**: pree
 nissan-checklist-multimidia/
 ├── app/
 │   ├── api/                 # BACK-END (rotas REST: auth, users, checklists, reports, pdf)
-│   ├── (app)/               # telas: dashboard, checklists, novo, imprimir do dia, relatórios, usuários
+│   ├── (app)/               # telas: dashboard, checklists, novo, relatórios, usuários
 │   └── login/
 ├── components/  hooks/  services/  types/   # FRONT-END
 ├── lib/
@@ -53,7 +53,6 @@ Entre com o usuário/senha do seed e **troque a senha** em *Usuários*. Produç�
 2. Preencha as 7 seções (abas). Tudo é salvo automaticamente (“Salvando… / Salvo / Erro ao salvar”); em falha de rede os dados ficam na tela e são reenviados.
 3. **Finalizar checklist** valida todos os obrigatórios; rascunhos incompletos podem ser salvos sempre.
 4. Finalizado só é corrigido por **ADMIN**, com histórico (usuário, data, campos alterados).
-5. **Imprimir todos do dia** → data, turno, conferência da lista/páginas → **Baixar PDF** ou **Abrir para imprimir**. “Página em branco entre veículos” insere 1 página em branco após cada veículo (exceto o último) para o seguinte começar na frente de nova folha. A impressão duplex depende da configuração da impressora.
 
 **Perfis:** ADMIN (tudo, usuários, correção e cancelamento) · OPERATOR (cria, preenche, finaliza) · VIEWER (consulta e exporta). Permissões são aplicadas **no servidor**, em toda rota.
 
@@ -83,7 +82,7 @@ Os arquivos ficam em `.\backups`. Agende o backup (Agendador de Tarefas) e guard
 
 ## 6. API (`/api`)
 
-`POST /auth/login` · `POST /auth/logout` · `GET /auth/me` · `GET|POST /checklists` · `GET|PATCH /checklists/:id` · `POST /checklists/:id/finalize|cancel` · `GET /checklists/:id/history` (ADMIN) · `GET /checklists/search/chassis/:chassis` · `GET /reports/summary|daily|nonconformities` · `GET /checklists/:id/pdf` · `POST /reports/daily/pdf` · `GET|POST /users` · `PATCH /users/:id` · `PATCH /users/:id/active`.
+`POST /auth/login` · `POST /auth/logout` · `GET /auth/me` · `GET|POST /checklists` · `GET|PATCH /checklists/:id` · `POST /checklists/:id/finalize|cancel` · `GET /checklists/:id/history` (ADMIN) · `GET /checklists/search/chassis/:chassis` · `GET /reports/summary|daily|nonconformities` · `GET /checklists/:id/pdf` · `GET|POST /users` · `PATCH /users/:id` · `PATCH /users/:id/active`.
 
 Erros seguem o formato `{ statusCode, message, errors? }`. Erros de validação listam os campos pendentes.
 

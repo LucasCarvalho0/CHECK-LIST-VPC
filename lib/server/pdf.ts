@@ -3,8 +3,6 @@ import { extname, join } from 'path';
 import type { Browser } from 'playwright';
 import { prisma } from './prisma';
 import { HttpError } from './http';
-import { dailyChecklists } from './reports';
-import { planPages } from './page-plan';
 import { serializeChecklist } from './mapper';
 import { PrintableChecklist, renderDocumentHtml } from './pdf-template';
 
@@ -104,33 +102,6 @@ export async function checklistPdf(id: string) {
     buffer: Buffer.from(html, 'utf-8'),
     filename: `checklist-${c.chassis}-${c.checklistDate}.html`,
     contentType: 'text/html; charset=utf-8',
-    isHtml: true,
-  };
-}
-
-export async function dailyPdf(q: { date: string; shift?: 'FIRST' | 'SECOND'; blankSeparator?: boolean; includeInProgress?: boolean; ids?: string[] }) {
-  const rows = await dailyChecklists(q);
-  if (!rows.length) throw new HttpError(404, 'Nenhum checklist encontrado para os filtros informados.');
-  const list = rows.map((r) => serializeChecklist(r) as PrintableChecklist);
-  const html = buildHtml(list, !!q.blankSeparator);
-  const pages = planPages(list.length, !!q.blankSeparator);
-  const pdfBuffer = await htmlToPdf(html);
-
-  if (pdfBuffer) {
-    return {
-      buffer: pdfBuffer,
-      filename: `checklists-${q.date}${q.shift ? '-' + (q.shift === 'FIRST' ? '1turno' : '2turno') : ''}${q.blankSeparator ? '-duplex' : ''}.pdf`,
-      contentType: 'application/pdf',
-      pages,
-      isHtml: false,
-    };
-  }
-
-  return {
-    buffer: Buffer.from(html, 'utf-8'),
-    filename: `checklists-${q.date}${q.shift ? '-' + (q.shift === 'FIRST' ? '1turno' : '2turno') : ''}${q.blankSeparator ? '-duplex' : ''}.html`,
-    contentType: 'text/html; charset=utf-8',
-    pages,
     isHtml: true,
   };
 }

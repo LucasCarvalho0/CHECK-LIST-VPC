@@ -120,7 +120,22 @@ export function buildWhere(q: Partial<ListChecklistsDto>): Prisma.ChecklistWhere
   if (q.shift) where.shift = q.shift;
   if (q.status) where.status = q.status;
   if (q.auditResult) where.auditResult = q.auditResult;
-  if (q.inspectorQA) where.inspectorQA = { contains: q.inspectorQA, mode: 'insensitive' };
+  if (q.version) {
+    const field = { PCD: 'isPCD', L1: 'isL1', L2: 'isL2', L3: 'isL3' }[q.version] as 'isPCD' | 'isL1' | 'isL2' | 'isL3';
+    where[field] = true;
+  }
+  if (q.inspectorQA) {
+    const inspectorAliases: Record<string, string[]> = {
+      'Márcio Luiz': ['Márcio Luiz', 'Márcio Luis', 'Marcio Luiz', 'Marcio Luis'],
+      'Tássio de Almeida': ['Tássio de Almeida', 'Tassio de Almeida', 'Tácio de Almeida', 'Tacio de Almeida'],
+    };
+    const names = inspectorAliases[q.inspectorQA];
+    if (names) {
+      where.OR = names.map((name) => ({ inspectorQA: { contains: name, mode: 'insensitive' } }));
+    } else {
+      where.inspectorQA = { contains: q.inspectorQA, mode: 'insensitive' };
+    }
+  }
   if (q.leaderVPC) where.leaderVPC = { contains: q.leaderVPC, mode: 'insensitive' };
   if (q.bpc) where.bpc = { contains: q.bpc, mode: 'insensitive' };
   return where;
@@ -128,7 +143,8 @@ export function buildWhere(q: Partial<ListChecklistsDto>): Prisma.ChecklistWhere
 
 export async function listChecklists(q: ListChecklistsDto) {
   const where = buildWhere(q);
-  const [total, rows] = await prisma.$transaction([
+  const versionWhere = buildWhere({ ...q, version: undefined });
+  const [total, rows, pcd, l1, l2, l3] = await prisma.$transaction([
     prisma.checklist.count({ where }),
     prisma.checklist.findMany({
       where,
@@ -137,10 +153,14 @@ export async function listChecklists(q: ListChecklistsDto) {
       take: q.pageSize,
       include: { responses: { where: { response: 'NOK' }, select: { itemCode: true } } },
     }),
+    prisma.checklist.count({ where: { ...versionWhere, isPCD: true } }),
+    prisma.checklist.count({ where: { ...versionWhere, isL1: true } }),
+    prisma.checklist.count({ where: { ...versionWhere, isL2: true } }),
+    prisma.checklist.count({ where: { ...versionWhere, isL3: true } }),
   ]);
   return {
     data: rows.map(({ responses, ...c }) => ({ ...c, checklistDate: fromDate(c.checklistDate), repairDate: fromDate(c.repairDate), nokCount: responses.length })),
-    meta: { page: q.page, pageSize: q.pageSize, total, totalPages: Math.max(1, Math.ceil(total / q.pageSize)) },
+    meta: { page: q.page, pageSize: q.pageSize, total, totalPages: Math.max(1, Math.ceil(total / q.pageSize)), versionCounts: { PCD: pcd, L1: l1, L2: l2, L3: l3 } },
   };
 }
 

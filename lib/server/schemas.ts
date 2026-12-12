@@ -59,6 +59,7 @@ export const listChecklistsSchema = z.object({
   search: z.string().transform(normalizeChassis).optional(),
   date: date.optional(), dateFrom: date.optional(), dateTo: date.optional(),
   shift: shiftEnum.optional(), status: statusEnum.optional(), auditResult: resultEnum.optional(),
+  version: z.enum(['PCD', 'L1', 'L2', 'L3']).optional(),
   inspectorQA: z.string().optional(), leaderVPC: z.string().optional(), bpc: z.string().optional(),
   order: z.enum(['asc', 'desc']).default('desc'),
 });
@@ -69,11 +70,6 @@ export const dailyQuerySchema = z.object({
   date: date, shift: shiftEnum.optional(), blankSeparator: bool.optional(), includeInProgress: bool.optional(),
 });
 export const nonconformityQuerySchema = z.object({ dateFrom: date.optional(), dateTo: date.optional(), shift: shiftEnum.optional() });
-export const dailyPdfSchema = z.object({
-  date: date, shift: shiftEnum.optional(), blankSeparator: z.boolean().optional(), includeInProgress: z.boolean().optional(),
-  ids: z.array(z.string().uuid()).max(500).optional(),
-}).strict();
-
 export const loginSchema = z.object({ username: z.string().min(1), password: z.string().min(1) }).strict();
 const roleEnum = z.enum(['ADMIN', 'OPERATOR', 'VIEWER']);
 const pwd = z.string().min(6, 'A senha deve ter no mínimo 6 caracteres.');
