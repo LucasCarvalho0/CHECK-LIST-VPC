@@ -4,6 +4,7 @@ import { HttpError } from './http';
 import type { AuthUser } from './auth';
 import { ALL_ITEMS, ITEM_INDEX, normalizeChassis } from '@/lib/shared/catalog';
 import { validateForFinalize } from '@/lib/shared/rules';
+import { flagsForVehicleVersion, isVehicleVersion } from '@/lib/shared/vehicle-version';
 import type { CreateChecklistDto, ListChecklistsDto, UpdateChecklistDto } from './schemas';
 import { emptyToNull, fromDate, nowInTz, serializeChecklist, toDateOnly, toRuleInput } from './mapper';
 
@@ -31,14 +32,19 @@ export async function createChecklist(dto: CreateChecklistDto, user: AuthUser) {
   const now = nowInTz();
   const date = dto.checklistDate ?? now.date;
   const chassis = normalizeChassis(dto.chassis);
+  const selectedVersion = isVehicleVersion(dto.vehicleVersion) ? dto.vehicleVersion : null;
+  const versionFlags = selectedVersion ? flagsForVehicleVersion(selectedVersion) : {
+    isPCD: dto.isPCD ?? false, isL1: dto.isL1 ?? false, isL2: dto.isL2 ?? false, isL3: dto.isL3 ?? false,
+  };
+  const isPcd = selectedVersion ? selectedVersion === 'PCD' : versionFlags.isPCD;
 
   const existing = await prisma.checklist.findMany({
-    where: { chassis, deletedAt: null },
+    where: { chassis, checklistDate: toDateOnly(date), deletedAt: null, status: { not: 'CANCELED' } },
     select: { id: true, status: true, checklistDate: true, checklistTime: true, shift: true, inspectorQA: true },
     orderBy: [{ checklistDate: 'desc' }, { checklistTime: 'desc' }],
   });
   if (existing.length) {
-    throw new HttpError(409, 'Este chassi já possui checklist cadastrado.', {
+    throw new HttpError(409, 'Este chassi já possui checklist cadastrado nesta data.', {
       code: 'DUPLICATE', existing: existing.map((row) => ({ ...row, checklistDate: fromDate(row.checklistDate) })),
     });
   }
@@ -47,14 +53,16 @@ export async function createChecklist(dto: CreateChecklistDto, user: AuthUser) {
     // pg_advisory_xact_lock returns PostgreSQL's `void` type. Cast it so
     // Prisma can deserialize the raw query result while retaining the lock.
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${chassis}))::text`;
-    const concurrentDuplicate = await tx.checklist.findFirst({ where: { chassis, deletedAt: null } });
+    const concurrentDuplicate = await tx.checklist.findFirst({
+      where: { chassis, checklistDate: toDateOnly(date), deletedAt: null, status: { not: 'CANCELED' } },
+    });
     if (concurrentDuplicate) {
       const existing = await tx.checklist.findMany({
-        where: { chassis, deletedAt: null },
+        where: { chassis, checklistDate: toDateOnly(date), deletedAt: null, status: { not: 'CANCELED' } },
         select: { id: true, status: true, checklistDate: true, checklistTime: true, shift: true, inspectorQA: true },
         orderBy: [{ checklistDate: 'desc' }, { checklistTime: 'desc' }],
       });
-      throw new HttpError(409, 'Este chassi já possui checklist cadastrado.', {
+      throw new HttpError(409, 'Este chassi já possui checklist cadastrado nesta data.', {
         code: 'DUPLICATE', existing: existing.map((row) => ({ ...row, checklistDate: fromDate(row.checklistDate) })),
       });
     }
@@ -64,23 +72,20 @@ export async function createChecklist(dto: CreateChecklistDto, user: AuthUser) {
         checklistDate: toDateOnly(date),
         checklistTime: dto.checklistTime ?? now.time,
         shift: dto.shift ?? null,
-        vehicleVersion: emptyToNull(dto.vehicleVersion) ?? null,
+        vehicleVersion: emptyToNull(selectedVersion ?? dto.vehicleVersion) ?? null,
         inspectorQA: emptyToNull(dto.inspectorQA) ?? null,
         leaderVPC: emptyToNull(dto.leaderVPC) ?? null,
         bpc: emptyToNull(dto.bpc) ?? null,
-        isPCD: dto.isPCD ?? false,
-        isL1: dto.isL1 ?? false,
-        isL2: dto.isL2 ?? false,
-        isL3: dto.isL3 ?? false,
-        firmwareVersion: (dto.isPCD) ? 'N/A' : null,
-        canbusVersion: (dto.isPCD) ? 'N/A' : null,
+        ...versionFlags,
+        firmwareVersion: isPcd ? 'N/A' : null,
+        canbusVersion: isPcd ? 'N/A' : null,
         createdById: user.id,
         responses: {
           create: ALL_ITEMS.map((i) => ({
             itemCode: i.code,
             section: i.section,
             itemLabelSnapshot: i.label,
-            response: (dto.isPCD ? (PCD_DEFAULTS[i.code] ?? 'OK') : 'OK') as 'OK' | 'NOK' | 'NA' | 'UNANSWERED',
+            response: (isPcd ? (PCD_DEFAULTS[i.code] ?? 'OK') : 'OK') as 'OK' | 'NOK' | 'NA' | 'UNANSWERED',
           })),
         },
       },
@@ -121,8 +126,7 @@ export function buildWhere(q: Partial<ListChecklistsDto>): Prisma.ChecklistWhere
   if (q.status) where.status = q.status;
   if (q.auditResult) where.auditResult = q.auditResult;
   if (q.version) {
-    const field = { PCD: 'isPCD', L1: 'isL1', L2: 'isL2', L3: 'isL3' }[q.version] as 'isPCD' | 'isL1' | 'isL2' | 'isL3';
-    where[field] = true;
+    where.vehicleVersion = q.version;
   }
   if (q.inspectorQA) {
     const inspectorAliases: Record<string, string[]> = {
@@ -153,10 +157,10 @@ export async function listChecklists(q: ListChecklistsDto) {
       take: q.pageSize,
       include: { responses: { where: { response: 'NOK' }, select: { itemCode: true } } },
     }),
-    prisma.checklist.count({ where: { ...versionWhere, isPCD: true } }),
-    prisma.checklist.count({ where: { ...versionWhere, isL1: true } }),
-    prisma.checklist.count({ where: { ...versionWhere, isL2: true } }),
-    prisma.checklist.count({ where: { ...versionWhere, isL3: true } }),
+    prisma.checklist.count({ where: { ...versionWhere, vehicleVersion: 'PCD' } }),
+    prisma.checklist.count({ where: { ...versionWhere, vehicleVersion: 'L1' } }),
+    prisma.checklist.count({ where: { ...versionWhere, vehicleVersion: 'L2' } }),
+    prisma.checklist.count({ where: { ...versionWhere, vehicleVersion: 'L3' } }),
   ]);
   return {
     data: rows.map(({ responses, ...c }) => ({ ...c, checklistDate: fromDate(c.checklistDate), repairDate: fromDate(c.repairDate), nokCount: responses.length })),
@@ -195,6 +199,24 @@ export async function updateChecklist(id: string, dto: UpdateChecklistDto, user:
   if (dto.isL1 !== undefined) (data as any).isL1 = dto.isL1 ?? false;
   if (dto.isL2 !== undefined) (data as any).isL2 = dto.isL2 ?? false;
   if (dto.isL3 !== undefined) (data as any).isL3 = dto.isL3 ?? false;
+  const versionFlagsTouched = ['isPCD', 'isL1', 'isL2', 'isL3'].some((field) => (dto as any)[field] !== undefined);
+  if (isVehicleVersion(dto.vehicleVersion)) {
+    Object.assign(data, flagsForVehicleVersion(dto.vehicleVersion));
+  } else if (versionFlagsTouched) {
+    const nextFlags = {
+      isPCD: dto.isPCD ?? current.isPCD,
+      isL1: dto.isL1 ?? current.isL1,
+      isL2: dto.isL2 ?? current.isL2,
+      isL3: dto.isL3 ?? current.isL3,
+    };
+    const selectedVersions = Object.entries(nextFlags).filter(([, selected]) => selected).map(([flag]) => ({
+      isPCD: 'PCD', isL1: 'L1', isL2: 'L2', isL3: 'L3',
+    }[flag]));
+    if (selectedVersions.length !== 1) throw new HttpError(400, 'Selecione exatamente uma versão: PCD, L1, L2 ou L3.');
+    const selectedVersion = selectedVersions[0] as 'PCD' | 'L1' | 'L2' | 'L3';
+    data.vehicleVersion = selectedVersion;
+    Object.assign(data, flagsForVehicleVersion(selectedVersion));
+  }
   if (dto.chassis !== undefined) {
     if (!dto.chassis) throw new HttpError(400, 'O chassi não pode ficar vazio.');
     data.chassis = dto.chassis;
@@ -217,10 +239,16 @@ export async function updateChecklist(id: string, dto: UpdateChecklistDto, user:
     if (dto.chassis !== undefined) {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${dto.chassis}))::text`;
       const duplicate = await tx.checklist.findFirst({
-        where: { chassis: dto.chassis, deletedAt: null, id: { not: id } },
+        where: {
+          chassis: dto.chassis,
+          checklistDate: dto.checklistDate ? toDateOnly(dto.checklistDate) : current.checklistDate,
+          deletedAt: null,
+          status: { not: 'CANCELED' },
+          id: { not: id },
+        },
         select: { id: true, status: true, checklistDate: true, checklistTime: true, shift: true, inspectorQA: true },
       });
-      if (duplicate) throw new HttpError(409, 'Este chassi já possui checklist cadastrado.', {
+      if (duplicate) throw new HttpError(409, 'Este chassi já possui checklist cadastrado nesta data.', {
         code: 'DUPLICATE', existing: [{ ...duplicate, checklistDate: fromDate(duplicate.checklistDate) }],
       });
     }

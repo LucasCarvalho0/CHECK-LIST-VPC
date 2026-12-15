@@ -123,13 +123,21 @@ d('API de checklists (integração)', () => {
     expect((await call('users', 'GET', '/api/users', { role: 'OPERATOR' })).status).toBe(403);
   });
 
-  it('avisa duplicidade (chassi + data) sem sobrescrever; permite confirmar', async () => {
+  it('bloqueia duplicidade do chassi na mesma data e permite nova passagem em outro dia', async () => {
     await create();
     const dup = await create();
     expect(dup.status).toBe(409);
     expect(dup.body.code).toBe('DUPLICATE');
-    expect((await create({ confirmDuplicate: true })).status).toBe(201);
+    expect((await create({ checklistDate: '2026-10-15' })).status).toBe(201);
     expect(await prisma.checklist.count()).toBe(2);
+  });
+
+  it('usa a versão selecionada para contagem mesmo se flags recebidas divergirem', async () => {
+    await create({ vehicleVersion: 'L1', isPCD: true, isL1: false, isL2: true, isL3: false });
+    const list = await call('list', 'GET', '/api/checklists?date=2026-10-14&shift=FIRST', { role: 'ADMIN' });
+    expect(list.status).toBe(200);
+    expect(list.body.meta.versionCounts).toEqual({ PCD: 0, L1: 1, L2: 0, L3: 0 });
+    expect(list.body.data[0]).toMatchObject({ vehicleVersion: 'L1', isPCD: false, isL1: true, isL2: false, isL3: false });
   });
 
   it('impede sobrescrever dados mais novos com requisição antiga (409 STALE)', async () => {

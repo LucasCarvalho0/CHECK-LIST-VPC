@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { api, ApiError } from '@/services/api';
 import { useAuth } from '@/hooks/useAuth';
-import { nowLocalTime, todayLocal, statusLabel, shiftLabel, brDate } from '@/lib/format';
+import { checklistDateForShift, nowLocalTime, todayLocal, statusLabel, shiftLabel, brDate } from '@/lib/format';
 import { Alert, Btn, Card } from '@/components/ui';
 import VehicleFields, { VehicleValues } from '@/components/checklist/VehicleFields';
 import { detectUserShift, detectDefaultInspector, SHIFT_CONFIGS } from '@/lib/shared/shifts';
@@ -20,11 +20,13 @@ export default function NewChecklist() {
   const { user } = useAuth();
   const [v, setV] = useState<VehicleValues>(() => {
     const userShift = detectUserShift(user);
+    const nowTime = nowLocalTime();
+    const date = checklistDateForShift(todayLocal(), nowTime, userShift || '');
     const defaultInsp = detectDefaultInspector(user);
     const defaultLeader = userShift ? SHIFT_CONFIGS[userShift].leaderVPC : '';
 
     return {
-      chassis: '', vehicleVersion: '', checklistDate: todayLocal(), checklistTime: nowLocalTime(),
+      chassis: '', vehicleVersion: '', checklistDate: date, checklistTime: nowTime,
       shift: userShift || '',
       inspectorQA: defaultInsp || (userShift ? SHIFT_CONFIGS[userShift].inspectors[0] : ''),
       leaderVPC: defaultLeader, bpc: '', isPCD: false, isL1: false, isL2: false, isL3: false,
@@ -39,6 +41,7 @@ export default function NewChecklist() {
       setV((prev) => ({
         ...prev,
         shift: prev.shift || userShift || '',
+        checklistDate: prev.shift ? prev.checklistDate : checklistDateForShift(prev.checklistDate, prev.checklistTime, userShift || ''),
         inspectorQA: prev.inspectorQA || defaultInsp || (userShift ? SHIFT_CONFIGS[userShift].inspectors[0] : ''),
         leaderVPC: prev.leaderVPC || defaultLeader,
       }));
@@ -58,7 +61,8 @@ export default function NewChecklist() {
     setError(null);
     try {
       const rows = await api.get<Existing[]>(`/checklists/search/chassis/${encodeURIComponent(v.chassis)}`);
-      if (rows.length) setDups(rows);
+      const sameDay = rows.filter((row) => row.checklistDate === v.checklistDate && row.status !== 'CANCELED');
+      if (sameDay.length) setDups(sameDay);
       else document.getElementById('f-vehicleVersion')?.focus();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Não foi possível verificar este chassi.');
@@ -84,7 +88,16 @@ export default function NewChecklist() {
       <h1 className="mb-1 text-xl font-bold">Novo Checklist</h1>
       <p className="mb-4 text-sm text-slate-500">Leia o código de barras do chassi com o scanner (o cursor já está no campo). O restante do checklist é salvo automaticamente.</p>
       <Card>
-        <VehicleFields values={v} onChange={(k, val) => { setDups(null); setV((s) => ({ ...s, [k]: val })); }} autoFocusChassis
+        <VehicleFields values={v} onChange={(k, val) => {
+          setDups(null);
+          setV((s) => {
+            const next = { ...s, [k]: val };
+            if (k === 'shift' && val === 'SECOND' && s.checklistDate === todayLocal()) {
+              next.checklistDate = checklistDateForShift(s.checklistDate, s.checklistTime, 'SECOND');
+            }
+            return next;
+          });
+        }} autoFocusChassis
           onChassisEnter={checkScannedChassis} />
         {checking && <p className="mt-3 text-sm text-slate-500">Verificando chassi...</p>}
         {error && <div className="mt-4"><Alert type="err">{error}</Alert></div>}
@@ -99,8 +112,8 @@ export default function NewChecklist() {
           <div className="relative w-full max-w-lg rounded-lg bg-white p-6 shadow-xl">
             <button type="button" onClick={() => setDups(null)} aria-label="Fechar aviso de chassi duplicado"
               className="absolute right-3 top-3 rounded p-2 text-2xl leading-none text-slate-500 hover:bg-slate-100 hover:text-slate-900">×</button>
-            <h2 id="duplicate-title" className="pr-8 text-lg font-bold text-red-800">Este veículo já consta no sistema</h2>
-            <p className="mt-1 text-sm text-slate-600">O chassi <span className="font-mono font-semibold">{v.chassis}</span> já tem registro. Não é possível criar outro checklist para ele.</p>
+            <h2 id="duplicate-title" className="pr-8 text-lg font-bold text-red-800">Este veículo já tem checklist nesta data</h2>
+            <p className="mt-1 text-sm text-slate-600">O chassi <span className="font-mono font-semibold">{v.chassis}</span> já tem registro em {brDate(v.checklistDate)}. Registros de outros dias não impedem uma nova passagem.</p>
             <ul className="mt-4 space-y-3">
               {dups.map((d) => (
                 <li key={d.id} className="rounded border border-slate-200 bg-slate-50 p-3 text-sm">

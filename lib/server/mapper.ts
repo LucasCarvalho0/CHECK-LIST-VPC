@@ -1,4 +1,5 @@
 import { ChecklistLike, ResponsesMap } from '@/lib/shared/rules';
+import { flagsForVehicleVersion, isVehicleVersion } from '@/lib/shared/vehicle-version';
 
 export const toDateOnly = (s: string) => new Date(`${s}T00:00:00.000Z`);
 export const fromDate = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
@@ -7,8 +8,10 @@ export const fromDate = (d: Date | null | undefined) => (d ? d.toISOString().sli
 export function serializeChecklist(c: any) {
   const { responses, auditLogs, ...rest } = c;
   const cancelAudit = auditLogs?.find((a: any) => a.action === 'CANCEL');
+  const versionFlags = isVehicleVersion(c.vehicleVersion) ? flagsForVehicleVersion(c.vehicleVersion) : {};
   return {
     ...rest,
+    ...versionFlags,
     canceledByName: c.canceledByName ?? cancelAudit?.user?.name ?? null,
     canceledByUsername: c.canceledByUsername ?? cancelAudit?.user?.username ?? null,
     checklistDate: fromDate(c.checklistDate),
