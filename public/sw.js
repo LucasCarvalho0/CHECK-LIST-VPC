@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sese-qa-v5.5';
+const CACHE_NAME = 'sese-qa-v5.6';
 const OFFLINE_URL = '/offline.html';
 const CANONICAL_HOST = 'nissan-checklist-multimidia.vercel.app';
 

@@ -4,9 +4,9 @@ export const todayLocal = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
-/** Data operacional do 2º turno: após a meia-noite, até 02:59, ainda é o dia anterior. */
+/** Data operacional do 2º turno: após a meia-noite, até 03:59, ainda é o dia anterior. */
 export const checklistDateForShift = (date: string, time: string, shift: Shift | '') => {
-  if (shift !== 'SECOND' || time >= '03:00') return date;
+  if (shift !== 'SECOND' || time >= '04:00') return date;
   const previousDay = new Date(`${date}T00:00:00.000Z`);
   previousDay.setUTCDate(previousDay.getUTCDate() - 1);
   return previousDay.toISOString().slice(0, 10);
